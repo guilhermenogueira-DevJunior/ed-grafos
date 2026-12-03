@@ -17,7 +17,7 @@ import (
 	"github.com/guilhermenogueira-devjunior/ed2-grafos/grafo"
 )
 
-// repeticoes é quantas vezes cada algoritmo roda para medir o tempo (usa a mediana).
+// repeticoes é quantos lotes de execuções são medidos para o tempo (usa a mediana).
 const repeticoes = 5
 
 type algoritmo struct {
@@ -73,7 +73,7 @@ func executar() error {
 			origem, destino := gerador.NomeVertice(0), gerador.NomeVertice(v-1)
 
 			for _, a := range algs {
-				res, tempo, mem, err := medir(a, g, origem, destino)
+				res, tempoMs, mem, err := medir(a, g, origem, destino)
 				if err != nil {
 					return fmt.Errorf("%s/%d/%s: %w", c.nome, v, a.nome, err)
 				}
@@ -88,13 +88,12 @@ func executar() error {
 						custoTotal = algoritmos.CustoPonderado(g, res.Caminho)
 					}
 				}
-				tempoMs := float64(tempo.Microseconds()) / 1000
 
 				linha := []string{
 					c.nome,
 					strconv.Itoa(v),
 					a.nome,
-					strconv.FormatFloat(tempoMs, 'f', 3, 64),
+					strconv.FormatFloat(tempoMs, 'f', 4, 64),
 					strconv.FormatUint(mem, 10),
 					strconv.Itoa(res.NosVisitados),
 					strconv.Itoa(res.TamanhoMaxFronteira),
@@ -105,7 +104,7 @@ func executar() error {
 				if err := w.Write(linha); err != nil {
 					return err
 				}
-				fmt.Printf("%-9s V=%-6d %-9s %9.3f ms  %11d bytes  visitados=%-6d fronteira=%-6d saltos=%-6d custo=%d\n",
+				fmt.Printf("%-9s V=%-6d %-9s %10.4f ms  %11d bytes  visitados=%-6d fronteira=%-6d saltos=%-6d custo=%d\n",
 					c.nome, v, a.nome, tempoMs, mem, res.NosVisitados, res.TamanhoMaxFronteira, saltos, custoTotal)
 			}
 		}
@@ -115,8 +114,8 @@ func executar() error {
 }
 
 // medir roda o algoritmo uma vez para medir a memória alocada e depois
-// repeticoes vezes para medir o tempo, devolvendo a mediana.
-func medir(a algoritmo, g *grafo.Grafo, origem, destino string) (algoritmos.ResultadoCaminho, time.Duration, uint64, error) {
+// repeticoes lotes para medir o tempo médio por execução (mediana dos lotes).
+func medir(a algoritmo, g *grafo.Grafo, origem, destino string) (algoritmos.ResultadoCaminho, float64, uint64, error) {
 	var antes, depois runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&antes)
@@ -127,12 +126,20 @@ func medir(a algoritmo, g *grafo.Grafo, origem, destino string) (algoritmos.Resu
 	}
 	mem := depois.TotalAlloc - antes.TotalAlloc // bytes alocados durante a execução
 
-	tempos := make([]time.Duration, repeticoes)
+	// O relógio do Windows tem resolução grosseira. Por isso cada medição roda
+	// um lote de execuções seguidas e divide o tempo total pelo tamanho do lote.
+	lote := 200000 / g.NumVertices()
+	if lote < 1 {
+		lote = 1
+	}
+	tempos := make([]float64, repeticoes)
 	for i := range tempos {
 		inicio := time.Now()
-		_, _ = a.exec(g, origem, destino)
-		tempos[i] = time.Since(inicio)
+		for k := 0; k < lote; k++ {
+			_, _ = a.exec(g, origem, destino)
+		}
+		tempos[i] = float64(time.Since(inicio).Nanoseconds()) / 1e6 / float64(lote)
 	}
-	sort.Slice(tempos, func(i, j int) bool { return tempos[i] < tempos[j] })
+	sort.Float64s(tempos)
 	return res, tempos[repeticoes/2], mem, nil
 }
