@@ -47,6 +47,7 @@ func executar() error {
 	algs := []algoritmo{
 		{"BFS", algoritmos.BFS},
 		{"DFS", algoritmos.DFS},
+		{"DFS-rec", algoritmos.DFSRecursivo},
 		{"Dijkstra", algoritmos.Dijkstra},
 	}
 
